@@ -69,7 +69,7 @@ func TestAllPublishedRoutesReturnUnimplemented(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			err = connection.Invoke(ctx, route.RPCMethod, dynamicpb.NewMessage(method.Input()), dynamicpb.NewMessage(method.Output()))
-			// A missing service/method also returns Unimplemented. Check the domain handler's response.
+			// 缺失的服务或方法也会返回 Unimplemented。请检查域处理器的响应。
 			want := route.Domain + "." + parts[1] + " is not implemented"
 			if status.Code(err) != codes.Unimplemented || status.Convert(err).Message() != want {
 				t.Fatalf("got %v, want domain handler response %q", err, want)

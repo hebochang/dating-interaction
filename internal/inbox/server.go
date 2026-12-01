@@ -8,7 +8,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Server is the inbox domain boundary. Business handlers are intentionally unimplemented.
+// Server 是收件箱域边界。业务处理器有意暂不实现。
 type Server struct {
 	pb.UnimplementedInboxServiceServer
 }
