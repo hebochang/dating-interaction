@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/99xiangqin/dating-shared/chatstore"
 	common "github.com/99xiangqin/dating-shared/gen/dating/common/v1"
 	inbox "github.com/99xiangqin/dating-shared/gen/dating/inbox/v1"
 	pb "github.com/99xiangqin/dating-shared/gen/dating/interaction/v1"
@@ -23,7 +24,9 @@ import (
 type Server struct {
 	pb.UnimplementedInteractionServiceServer
 	inbox.UnimplementedInboxServiceServer
-	db *sql.DB
+	db    *sql.DB
+	chat  *chatPipeline
+	store *chatstore.Store
 }
 
 func NewServer(db *sql.DB) *Server { return &Server{db: db} }
@@ -54,7 +57,8 @@ func (s *Server) Like(ctx context.Context, r *pb.LikeRequest) (*pb.LikeResponse,
 	if !userIDPattern.MatchString(target) || target == actor {
 		return nil, status.Error(codes.InvalidArgument, "invalid target user")
 	}
-	return write(ctx, s.db, actor, "like", r.GetIdempotencyKey(), r, &pb.LikeResponse{}, func(tx *sql.Tx, response *pb.LikeResponse) error {
+	var matchedConversation string
+	result, err := write(ctx, s.db, actor, "like", r.GetIdempotencyKey(), r, &pb.LikeResponse{}, func(tx *sql.Tx, response *pb.LikeResponse) error {
 		first, second := orderedPair(actor, target)
 		p, err := ensurePair(ctx, tx, first, second)
 		if err != nil {
@@ -81,9 +85,14 @@ func (s *Server) Like(ctx context.Context, r *pb.LikeRequest) (*pb.LikeResponse,
 			match, conversation, now, now, first, second)
 		if err == nil {
 			response.Matched, response.ConversationId = true, conversation
+			matchedConversation = conversation
 		}
 		return err
 	})
+	if err == nil {
+		s.announceConversation(matchedConversation, actor, target)
+	}
+	return result, err
 }
 
 func (s *Server) Block(ctx context.Context, r *pb.BlockRequest) (*pb.BlockResponse, error) {
@@ -95,22 +104,38 @@ func (s *Server) Block(ctx context.Context, r *pb.BlockRequest) (*pb.BlockRespon
 	if !userIDPattern.MatchString(target) || target == actor {
 		return nil, status.Error(codes.InvalidArgument, "invalid target user")
 	}
-	return write(ctx, s.db, actor, "block", r.GetIdempotencyKey(), r, &pb.BlockResponse{}, func(tx *sql.Tx, response *pb.BlockResponse) error {
+	var changedConversation string
+	result, err := write(ctx, s.db, actor, "block", r.GetIdempotencyKey(), r, &pb.BlockResponse{}, func(tx *sql.Tx, response *pb.BlockResponse) error {
 		first, second := orderedPair(actor, target)
 		p, err := ensurePair(ctx, tx, first, second)
 		if err != nil {
 			return err
 		}
 		if actor == first {
+			if p.firstBlocked != r.GetBlocked() {
+				changedConversation = p.conversation.String
+			}
 			p.firstBlocked = r.GetBlocked()
 		} else {
+			if p.secondBlocked != r.GetBlocked() {
+				changedConversation = p.conversation.String
+			}
 			p.secondBlocked = r.GetBlocked()
+		}
+		if changedConversation != "" && s.store != nil {
+			if err := s.store.CloseConversationAccess(ctx, changedConversation, newID(), p.latest); err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE interaction_pairs SET first_blocked = ?, second_blocked = ? WHERE first_user_id = ? AND second_user_id = ?",
 			p.firstBlocked, p.secondBlocked, first, second)
 		response.Blocked = r.GetBlocked()
 		return err
 	})
+	if err == nil {
+		s.announceConversation(changedConversation, actor, target)
+	}
+	return result, err
 }
 
 func (s *Server) ListMatches(ctx context.Context, r *pb.ListMatchesRequest) (*pb.ListMatchesResponse, error) {

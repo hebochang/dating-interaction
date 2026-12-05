@@ -124,7 +124,15 @@ func loadConversation(ctx context.Context, tx *sql.Tx, actor, conversation strin
 	if lock {
 		query += " FOR UPDATE"
 	}
-	p, err := scanPair(tx.QueryRowContext(ctx, query, conversation))
+	return authorizedPair(tx.QueryRowContext(ctx, query, conversation), actor)
+}
+
+func loadConversationForShare(ctx context.Context, tx *sql.Tx, actor, conversation string) (pair, error) {
+	return authorizedPair(tx.QueryRowContext(ctx, pairColumns+" WHERE conversation_id = ? FOR SHARE", conversation), actor)
+}
+
+func authorizedPair(row *sql.Row, actor string) (pair, error) {
+	p, err := scanPair(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return pair{}, status.Error(codes.NotFound, "conversation unavailable")
 	}
