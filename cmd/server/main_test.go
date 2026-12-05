@@ -10,6 +10,7 @@ import (
 
 	"github.com/99xiangqin/dating-shared/api"
 	"github.com/99xiangqin/dating-shared/config"
+	"github.com/99xiangqin/dating-shared/dependencies"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -20,7 +21,7 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-func TestAllPublishedRoutesReturnUnimplemented(t *testing.T) {
+func TestAllPublishedRoutesReachTheirHandlers(t *testing.T) {
 	var routes []struct {
 		Domain    string `json:"domain"`
 		RPCMethod string `json:"rpcMethod"`
@@ -30,7 +31,7 @@ func TestAllPublishedRoutesReturnUnimplemented(t *testing.T) {
 	}
 	const group = "interaction"
 	server := grpc.NewServer()
-	register(server)
+	register(server, config.Config{}, &dependencies.Clients{})
 	wantDomains := config.DomainsForRPC(group)
 	if got := len(server.GetServiceInfo()); got != len(wantDomains) {
 		t.Fatalf("%s has %d services, want %d", group, got, len(wantDomains))
@@ -69,6 +70,12 @@ func TestAllPublishedRoutesReturnUnimplemented(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			err = connection.Invoke(ctx, route.RPCMethod, dynamicpb.NewMessage(method.Input()), dynamicpb.NewMessage(method.Output()))
+			if route.Domain != "game" {
+				if status.Code(err) != codes.Unauthenticated || status.Convert(err).Message() != "authenticated user required" {
+					t.Fatalf("got %v, want an authentication error from the domain handler", err)
+				}
+				return
+			}
 			// 缺失的服务或方法也会返回 Unimplemented。请检查域处理器的响应。
 			want := route.Domain + "." + parts[1] + " is not implemented"
 			if status.Code(err) != codes.Unimplemented || status.Convert(err).Message() != want {

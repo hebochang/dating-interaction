@@ -5,13 +5,13 @@ go 1.25.0
 toolchain go1.27.4
 
 require (
-	github.com/99xiangqin/dating-shared v0.1.0
+	github.com/99xiangqin/dating-shared v0.3.0
+	github.com/go-sql-driver/mysql v1.10.1
 	google.golang.org/grpc v1.84.0
 	google.golang.org/protobuf v1.36.12
 )
 
 require (
-	github.com/go-sql-driver/mysql v1.10.1 // indirect
 	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
 	github.com/redis/go-redis/v9 v9.22.0 // indirect
 	github.com/segmentio/kafka-go v0.4.51 // indirect
